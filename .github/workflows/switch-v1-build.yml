@@ -9,6 +9,34 @@ jobs:
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v7.0.1
+      # iOS 27's image needs tens of GB (decrypted OS image and cryptexes, their cached downloads, the translated
+      # volumes): keep only the Xcode bazel/host/xcode.bzl pins and delete what the build never uses.
+      - name: Free disk space
+        run: |
+          df -h /
+          build="$(sed -n 's/^    "build": "\(.*\)",$/\1/p' bazel/host/xcode.bzl)"
+          keep=""
+          for app in /Applications/Xcode*.app; do
+            if [ "$(/usr/libexec/PlistBuddy -c 'Print :ProductBuildVersion' "$app/Contents/version.plist" 2>/dev/null)" = "$build" ]; then
+              keep="$(cd "$app" && pwd -P)"
+              break
+            fi
+          done
+          if [ -z "$keep" ]; then
+            echo "::error::No Xcode $build on this runner."
+            exit 1
+          fi
+          echo "Keeping $keep"
+          for app in /Applications/Xcode*.app; do
+            if [ "$(cd "$app" && pwd -P)" != "$keep" ]; then
+              sudo rm -rf "$app"
+            fi
+          done
+          sudo xcode-select -s "$keep/Contents/Developer"
+          xcrun simctl runtime delete all >/dev/null 2>&1 || true
+          sudo rm -rf ~/Library/Android /usr/local/share/dotnet ~/.dotnet ~/hostedtoolcache /Users/runner/hostedtoolcache \
+            /Library/Developer/CoreSimulator/Volumes ~/Library/Developer/CoreSimulator/Caches || true
+          df -h /
       - uses: ./.github/actions/bazel
         with:
           cache: v1-image
