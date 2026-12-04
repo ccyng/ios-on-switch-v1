@@ -17,11 +17,21 @@ jobs:
       - run: bazel run --config=icosa --config=ios27 //:image
       - name: Show the card's files
         run: find out/sd -type f -exec ls -lh {} +
+      - name: Encrypt the card's files
+        env:
+          IMAGE_PASSWORD: ${{ secrets.IMAGE_PASSWORD }}
+        run: |
+          if [ -z "$IMAGE_PASSWORD" ]; then
+            echo "::error::Add a repository secret named IMAGE_PASSWORD first."
+            exit 1
+          fi
+          brew install sevenzip
+          cd out/sd
+          7zz a -t7z -mx=0 -mhe=on -p"$IMAGE_PASSWORD" "$RUNNER_TEMP/v1-sd-card.7z" bootloader switchroot
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: v1-sd-card
-          path: out/sd
-          include-hidden-files: false
+          path: ${{ runner.temp }}/v1-sd-card.7z
           compression-level: 0
           retention-days: 3
           if-no-files-found: error
